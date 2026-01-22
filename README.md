@@ -1,97 +1,340 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# Rizon
 
-# Getting Started
+A modern React Native mobile application featuring an elegant onboarding experience with real-time backend communication using Socket.IO and HTTP APIs.
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+## 📱 Overview
 
-## Step 1: Start Metro
+Rizon is a React Native application built with TypeScript that demonstrates a sophisticated onboarding flow with:
+- Beautiful animated onboarding slides with glass morphism effects
+- Real-time communication via Socket.IO
+- RESTful API integration
+- MVVM architecture pattern
+- Cross-platform support (iOS & Android)
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+## ✨ Features
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+- **Animated Onboarding Flow**: Smooth, interactive onboarding slides with parallax effects
+- **Glass Morphism UI**: Modern glassmorphic design with animated overlays
+- **Real-time Communication**: Socket.IO integration for instant backend notifications
+- **Bottom Sheet Modal**: Elegant bottom sheet that appears after onboarding completion
+- **Persistent Storage**: AsyncStorage for user data and preferences
+- **MVVM Architecture**: Clean separation of concerns with ViewModels
+- **TypeScript**: Full type safety throughout the application
+- **Platform-specific Configuration**: Automatic URL handling for Android/iOS
 
-```sh
-# Using npm
+## 🏗️ Architecture
+
+This project follows the **MVVM (Model-View-ViewModel)** architecture pattern:
+
+```
+┌─────────────┐
+│    View     │  (React Components)
+│             │
+└──────┬──────┘
+       │
+       ▼
+┌─────────────┐
+│  ViewModel  │  (Business Logic & State)
+│             │
+└──────┬──────┘
+       │
+       ▼
+┌─────────────┐
+│   Service   │  (API, Socket, Storage)
+│             │
+└──────┬──────┘
+       │
+       ▼
+┌─────────────┐
+│    Model    │  (Data Structures)
+└─────────────┘
+```
+
+### Key Components
+
+- **Views**: React components (`OnboardingView`, `OnboardingSlide`, etc.)
+- **ViewModels**: Business logic and state management (`OnboardingViewModel`)
+- **Services**: API calls, Socket.IO, and storage (`ApiService`, `SocketService`)
+- **Models**: Data structures and types (`OnboardingSlide`)
+
+## 🛠️ Tech Stack
+
+- **React Native** 0.83.1
+- **TypeScript** 5.8.3
+- **React Native Reanimated** 4.2.1 - Smooth animations
+- **Socket.IO Client** 4.7.2 - Real-time communication
+- **AsyncStorage** 1.23.1 - Local data persistence
+- **React Native Safe Area Context** 5.5.2 - Safe area handling
+- **React Native Worklets** 0.7.2 - Performance optimizations
+
+## 📋 Prerequisites
+
+Before you begin, ensure you have the following installed:
+
+- **Node.js** >= 20.0.0
+- **npm** or **yarn**
+- **React Native development environment**:
+  - [React Native CLI](https://reactnative.dev/docs/environment-setup)
+  - Android Studio (for Android development)
+  - Xcode (for iOS development, macOS only)
+- **CocoaPods** (for iOS dependencies)
+
+## 🚀 Getting Started
+
+### 1. Clone the Repository
+
+```bash
+git clone <repository-url>
+cd rizon
+```
+
+### 2. Install Dependencies
+
+```bash
+# Install root dependencies
+npm install
+# or
+yarn install
+
+# For iOS, install CocoaPods dependencies
+cd ios
+bundle install
+bundle exec pod install
+cd ..
+```
+
+### 3. Start Metro Bundler
+
+```bash
 npm start
-
-# OR using Yarn
+# or
 yarn start
 ```
 
-## Step 2: Build and run your app
+### 4. Run the Application
 
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
+#### Android
 
-### Android
-
-```sh
-# Using npm
+```bash
 npm run android
-
-# OR using Yarn
+# or
 yarn android
 ```
 
-### iOS
+#### iOS
 
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
-
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
-
-```sh
-bundle install
-```
-
-Then, and every time you update your native dependencies, run:
-
-```sh
-bundle exec pod install
-```
-
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
-
-```sh
-# Using npm
+```bash
 npm run ios
-
-# OR using Yarn
+# or
 yarn ios
 ```
 
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
+## 🔧 Backend Setup
 
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
+The project includes a test backend server for development and testing.
 
-## Step 3: Modify your app
+### Quick Start
 
-Now that you have successfully run the app, let's make changes!
+```bash
+cd backend
+npm install
+npm start
+```
 
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
+The backend server will run on `http://localhost:3000`
 
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
+### Backend Features
 
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
+- **HTTP REST API**: User data endpoints
+- **Socket.IO Server**: Real-time event handling
+- **In-memory Storage**: Test data persistence (resets on restart)
 
-## Congratulations! :tada:
+### API Endpoints
 
-You've successfully run and modified your React Native App. :partying_face:
+- `GET /users/:userId` - Get user data
+- `POST /users/:userId/onboard` - Simulate onboarding completion
+- `GET /health` - Health check
 
-### Now what?
+### Socket.IO Events
 
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
+**Client → Server:**
+- `user:onboarded` - Emit when user completes onboarding
+- `user:register` - Register userId with socket connection
 
-# Troubleshooting
+**Server → Client:**
+- `user:onboarded:reply` - Confirmation of onboarding completion
+- `user:onboarded:notification` - Backend-initiated notification
 
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
+For detailed backend documentation, see [backend/README.md](./backend/README.md).
 
-# Learn More
+## 📁 Project Structure
 
-To learn more about React Native, take a look at the following resources:
+```
+rizon/
+├── android/                 # Android native code
+├── ios/                     # iOS native code
+├── src/
+│   ├── models/             # Data models
+│   │   └── OnboardingSlide.ts
+│   ├── services/           # API, Socket, Storage services
+│   │   ├── ApiService.ts
+│   │   └── SocketService.ts
+│   ├── viewmodels/         # Business logic & state
+│   │   └── OnboardingViewModel.ts
+│   ├── views/              # React components
+│   │   ├── components/
+│   │   │   ├── NextButton.tsx
+│   │   │   ├── OnboardingBottomSheet.tsx
+│   │   │   ├── OnboardingSlide.tsx
+│   │   │   └── PaginationDots.tsx
+│   │   └── OnboardingView.tsx
+│   └── index.ts
+├── assets/                 # Images and static assets
+├── App.tsx                 # Root component
+├── package.json
+└── README.md
+```
 
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+## ⚙️ Configuration
+
+### API Configuration
+
+The app automatically detects the platform and uses appropriate URLs:
+
+- **Android Emulator**: `http://10.0.2.2:3000`
+- **iOS Simulator**: `http://localhost:3000`
+- **Physical Device**: Set `DEV_API_URL_OVERRIDE` in `ApiService.ts` and `SocketService.ts`
+
+To use a physical device, update the override constants:
+
+```typescript
+// In src/services/ApiService.ts and SocketService.ts
+const DEV_API_URL_OVERRIDE = 'http://192.168.1.100:3000'; // Your machine's IP
+```
+
+### Environment Variables
+
+The app uses `__DEV__` flag to determine development vs production mode. In production, update the base URLs in:
+- `src/services/ApiService.ts`
+- `src/services/SocketService.ts`
+
+## 🎨 Key Features Explained
+
+### Onboarding Flow
+
+1. User sees animated onboarding slides
+2. Swipes through slides or taps "Next"
+3. On final slide, tapping "Get Started" emits `user:onboarded` event
+4. Backend confirms and sends notification
+5. Bottom sheet appears with user information
+
+### Bottom Sheet Logic
+
+The bottom sheet appears when:
+- User completes onboarding (via Socket.IO event)
+- User was recently onboarded (within 5 minutes) on app launch
+- Backend sends a notification event
+
+The bottom sheet is shown only once per user (tracked via AsyncStorage).
+
+### Real-time Communication
+
+- **Socket.IO Connection**: Established on app launch
+- **User Registration**: User ID is registered with socket for targeted notifications
+- **Event Listeners**: Handles both client-initiated and server-initiated events
+- **Automatic Reconnection**: Handles connection drops gracefully
+
+## 🧪 Testing
+
+```bash
+# Run tests
+npm test
+# or
+yarn test
+
+# Run linting
+npm run lint
+# or
+yarn lint
+```
+
+## 🐛 Troubleshooting
+
+### Metro Bundler Issues
+
+```bash
+# Clear Metro cache
+npm start -- --reset-cache
+```
+
+### Android Issues
+
+- Ensure Android emulator is running or device is connected
+- Check that `ANDROID_HOME` is set correctly
+- Try `./android/gradlew clean` in the `android` directory
+
+### iOS Issues
+
+- Run `cd ios && pod install` after installing dependencies
+- Clean build folder in Xcode: `Product > Clean Build Folder`
+- Ensure CocoaPods is up to date: `sudo gem install cocoapods`
+
+### Socket Connection Issues
+
+- Verify backend server is running
+- Check network connectivity
+- For physical devices, ensure correct IP address in override constants
+- Check console logs for connection errors
+
+### Backend Connection Issues
+
+- Verify backend is running on port 3000
+- Check firewall settings
+- For Android emulator, ensure using `10.0.2.2` instead of `localhost`
+- For iOS simulator, `localhost` should work
+
+## 📝 Development Workflow
+
+1. **Start Metro Bundler**: `npm start`
+2. **Start Backend** (optional): `cd backend && npm start`
+3. **Run App**: `npm run android` or `npm run ios`
+4. **Make Changes**: Files auto-reload with Fast Refresh
+5. **Test**: Verify onboarding flow and socket communication
+
+## 🔐 Security Notes
+
+⚠️ **Important**: The current backend implementation is for **development/testing only**:
+- No authentication/authorization
+- CORS enabled for all origins
+- In-memory storage (data lost on restart)
+- No input validation
+
+For production, implement:
+- Proper authentication
+- Input validation
+- Secure storage
+- Environment-based configuration
+- Rate limiting
+
+## 📚 Learn More
+
+- [React Native Documentation](https://reactnative.dev)
+- [React Native Reanimated](https://docs.swmansion.com/react-native-reanimated/)
+- [Socket.IO Documentation](https://socket.io/docs/v4)
+- [TypeScript Documentation](https://www.typescriptlang.org/docs)
+
+## 🤝 Contributing
+
+Contributions are welcome! Please feel free to submit a Pull Request.
+
+## 📄 License
+
+[Add your license here]
+
+## 👥 Authors
+
+[Add author information here]
+
+---
+
+**Built with ❤️ using React Native**
