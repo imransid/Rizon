@@ -1,7 +1,6 @@
 import { Platform } from 'react-native';
 import { logger } from '../utils/logger';
 import { RECENTLY_ONBOARDED_THRESHOLD } from '../constants/config';
-import { RECENTLY_ONBOARDED_THRESHOLD } from '../constants/config';
 
 /**
  * Service: ApiService

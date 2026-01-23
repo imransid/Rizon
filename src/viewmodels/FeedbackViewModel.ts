@@ -80,8 +80,8 @@ export const useFeedbackViewModel = (userId: string | null) => {
         error: null,
       });
 
-      // Reset feedback after successful submission
-      resetFeedback();
+      // Reset feedback text after successful submission (but keep success status)
+      setFeedback('');
       return true;
     } catch (error) {
       logger.error('Error submitting feedback:', error);

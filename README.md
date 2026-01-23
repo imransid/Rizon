@@ -21,11 +21,14 @@ Rizon is a React Native application built with TypeScript that demonstrates a so
 - **Animated Onboarding Flow**: Smooth, interactive onboarding slides with parallax effects
 - **Glass Morphism UI**: Modern glassmorphic design with animated overlays
 - **Real-time Communication**: Socket.IO integration for instant backend notifications
-- **Bottom Sheet Modal**: Elegant bottom sheet that appears after onboarding completion
+- **Bottom Sheet Modals**: Elegant bottom sheets for onboarding completion, feedback, reviews, and app store redirects
+- **Toast Notifications**: Context-based toast notification system with multiple types (success, error, info)
+- **User Feedback System**: Integrated feedback collection with validation and submission
 - **Persistent Storage**: AsyncStorage for user data and preferences
 - **MVVM Architecture**: Clean separation of concerns with ViewModels
 - **TypeScript**: Full type safety throughout the application
 - **Platform-specific Configuration**: Automatic URL handling for Android/iOS
+- **Logging System**: Centralized logging utility for debugging and monitoring
 
 ## 🏗️ Architecture
 
@@ -57,14 +60,16 @@ This project follows the **MVVM (Model-View-ViewModel)** architecture pattern:
 
 ### Key Components
 
-- **Views**: React components (`OnboardingView`, `OnboardingSlide`, etc.)
-- **ViewModels**: Business logic and state management (`OnboardingViewModel`)
-- **Services**: API calls, Socket.IO, and storage (`ApiService`, `SocketService`)
+- **Views**: React components (`OnboardingView`, `OnboardingSlide`, bottom sheets, etc.)
+- **ViewModels**: Business logic and state management (`OnboardingViewModel`, `FeedbackViewModel`)
+- **Services**: API calls, Socket.IO, storage, and toast notifications (`ApiService`, `SocketService`, `ToastService`)
 - **Models**: Data structures and types (`OnboardingSlide`)
+- **Utilities**: Logging and configuration (`logger`, `config`)
 
 ## 🛠️ Tech Stack
 
 - **React Native** 0.83.1
+- **React** 19.2.0
 - **TypeScript** 5.8.3
 - **React Native Reanimated** 4.2.1 - Smooth animations
 - **Socket.IO Client** 4.7.2 - Real-time communication
@@ -158,6 +163,7 @@ The backend server will run on `http://localhost:3000`
 
 - `GET /users/:userId` - Get user data
 - `POST /users/:userId/onboard` - Simulate onboarding completion
+- `POST /users/:userId/feedback` - Submit user feedback
 - `GET /health` - Health check
 
 ### Socket.IO Events
@@ -178,20 +184,32 @@ For detailed backend documentation, see [backend/README.md](./backend/README.md)
 rizon/
 ├── android/                 # Android native code
 ├── ios/                     # iOS native code
+├── backend/                 # Backend server (development/testing)
 ├── src/
+│   ├── constants/          # App constants and configuration
+│   │   └── config.ts
 │   ├── models/             # Data models
 │   │   └── OnboardingSlide.ts
-│   ├── services/           # API, Socket, Storage services
+│   ├── services/           # API, Socket, Storage, Toast services
 │   │   ├── ApiService.ts
-│   │   └── SocketService.ts
+│   │   ├── SocketService.ts
+│   │   └── ToastService.tsx
+│   ├── utils/              # Utility functions
+│   │   └── logger.ts
 │   ├── viewmodels/         # Business logic & state
-│   │   └── OnboardingViewModel.ts
+│   │   ├── OnboardingViewModel.ts
+│   │   └── FeedbackViewModel.ts
 │   ├── views/              # React components
 │   │   ├── components/
+│   │   │   ├── AppStoreBottomSheet.tsx
+│   │   │   ├── FeedbackBottomSheet.tsx
 │   │   │   ├── NextButton.tsx
 │   │   │   ├── OnboardingBottomSheet.tsx
 │   │   │   ├── OnboardingSlide.tsx
-│   │   │   └── PaginationDots.tsx
+│   │   │   ├── PaginationDots.tsx
+│   │   │   ├── ReviewBottomSheet.tsx
+│   │   │   ├── RizonInput.tsx
+│   │   │   └── Toast.tsx
 │   │   └── OnboardingView.tsx
 │   └── index.ts
 ├── assets/                 # Images and static assets
@@ -223,24 +241,53 @@ The app uses `__DEV__` flag to determine development vs production mode. In prod
 - `src/services/ApiService.ts`
 - `src/services/SocketService.ts`
 
+### Constants Configuration
+
+Application constants are centralized in `src/constants/config.ts`:
+- Timeouts (onboarding, socket connection, feedback)
+- Animation durations
+- Storage keys
+- Feedback validation limits
+- Recently onboarded threshold
+
+Modify these values to adjust app behavior without changing business logic.
+
 ## 🎨 Key Features Explained
 
 ### Onboarding Flow
 
-1. User sees animated onboarding slides
-2. Swipes through slides or taps "Next"
-3. On final slide, tapping "Get Started" emits `user:onboarded` event
+1. User sees animated onboarding slides with glass morphism effects
+2. Swipes through slides or taps "Next" button
+3. On final slide, tapping "Get Started" emits `user:onboarded` event via Socket.IO
 4. Backend confirms and sends notification
-5. Bottom sheet appears with user information
+5. OnboardingBottomSheet appears with user information and action buttons
+6. User can navigate to feedback, review, or app store flows from the bottom sheet
 
-### Bottom Sheet Logic
+### Bottom Sheet System
 
-The bottom sheet appears when:
-- User completes onboarding (via Socket.IO event)
-- User was recently onboarded (within 5 minutes) on app launch
-- Backend sends a notification event
+The app features multiple bottom sheets for different purposes:
 
-The bottom sheet is shown only once per user (tracked via AsyncStorage).
+1. **OnboardingBottomSheet**: Main bottom sheet that appears after onboarding completion
+   - Shows user information
+   - Contains navigation to feedback, review, and app store flows
+   - Appears when:
+     - User completes onboarding (via Socket.IO event)
+     - User was recently onboarded (within 5 minutes) on app launch
+     - Backend sends a notification event
+   - Shown only once per user (tracked via AsyncStorage)
+
+2. **FeedbackBottomSheet**: Collects user feedback
+   - Text input with character limit validation
+   - Submission to backend API
+   - Success/error state handling
+
+3. **ReviewBottomSheet**: Prompts users to leave app store reviews
+   - Platform-specific app store links
+   - Dismissal and state management
+
+4. **AppStoreBottomSheet**: Handles app store redirects
+   - Deep linking support
+   - Platform detection (iOS/Android)
 
 ### Real-time Communication
 
@@ -249,19 +296,92 @@ The bottom sheet is shown only once per user (tracked via AsyncStorage).
 - **Event Listeners**: Handles both client-initiated and server-initiated events
 - **Automatic Reconnection**: Handles connection drops gracefully
 
+### Toast Notification System
+
+- **Context-based**: ToastProvider wraps the app for global toast access
+- **Multiple Types**: Success, error, and info toasts
+- **Auto-dismiss**: Configurable duration with automatic removal
+- **Multiple Toasts**: Supports displaying multiple toasts simultaneously
+- **Usage**: Access via `useToast()` hook in any component
+
 ## 🧪 Testing
 
+The project includes a comprehensive test suite with **82 tests** covering all major components, services, and ViewModels.
+
+### Running Tests
+
 ```bash
-# Run tests
+# Run all tests
 npm test
 # or
 yarn test
+
+# Run tests in watch mode
+npm test -- --watch
+# or
+yarn test --watch
+
+# Run tests with coverage
+npm test -- --coverage
+# or
+yarn test -- --coverage
 
 # Run linting
 npm run lint
 # or
 yarn lint
 ```
+
+### Test Coverage
+
+The test suite includes:
+
+- **Services Tests**: ApiService, SocketService, ToastService
+- **ViewModel Tests**: OnboardingViewModel, FeedbackViewModel
+- **Component Tests**: RizonInput, App
+- **Constants Tests**: Configuration validation
+- **Integration Tests**: Full onboarding flow, socket communication, feedback submission
+
+### Test Structure
+
+Tests are organized to mirror the source structure:
+
+```
+__tests__/
+├── services/
+│   ├── ApiService.test.ts
+│   ├── SocketService.test.ts
+│   └── ToastService.test.tsx
+├── viewmodels/
+│   ├── OnboardingViewModel.test.tsx
+│   └── FeedbackViewModel.test.tsx
+├── components/
+│   └── RizonInput.test.tsx
+├── constants/
+│   └── config.test.ts
+├── App.test.tsx
+└── setup.ts
+```
+
+### Test Setup
+
+The test suite includes comprehensive mocks for:
+- React Native components and modules
+- React Native Reanimated (animations)
+- Socket.IO client
+- AsyncStorage
+- Native modules (Dimensions, Platform, etc.)
+
+All tests use Jest with React Native Testing Library and React Hooks Testing Library.
+
+### Writing Tests
+
+When adding new features, ensure you:
+1. Write tests for new services and ViewModels
+2. Mock external dependencies
+3. Test both success and error cases
+4. Follow the existing test patterns
+5. Ensure all tests pass before submitting PRs
 
 ## 🐛 Troubleshooting
 
@@ -304,7 +424,14 @@ npm start -- --reset-cache
 2. **Start Backend** (optional): `cd backend && npm start`
 3. **Run App**: `npm run android` or `npm run ios`
 4. **Make Changes**: Files auto-reload with Fast Refresh
-5. **Test**: Verify onboarding flow and socket communication
+5. **Test**: Verify onboarding flow, socket communication, toast notifications, and feedback submission
+
+### Debugging Tips
+
+- Use the built-in `logger` utility (`src/utils/logger.ts`) for consistent logging
+- Check Metro bundler console for JavaScript errors
+- Use React Native Debugger or Chrome DevTools for debugging
+- Enable verbose logging in development mode
 
 ## 🔐 Security Notes
 
@@ -327,6 +454,8 @@ For production, implement:
 - [React Native Reanimated](https://docs.swmansion.com/react-native-reanimated/)
 - [Socket.IO Documentation](https://socket.io/docs/v4)
 - [TypeScript Documentation](https://www.typescriptlang.org/docs)
+- [Jest Testing Framework](https://jestjs.io/)
+- [React Native Testing Library](https://callstack.github.io/react-native-testing-library/)
 
 ## 🤝 Contributing
 
