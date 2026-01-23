@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { apiService } from '../services/ApiService';
+import { logger } from '../utils/logger';
 
 /**
  * ViewModel: FeedbackViewModel
@@ -36,7 +37,7 @@ export const useFeedbackViewModel = (userId: string | null) => {
       const safeText = typeof text === 'string' ? text : String(text || '');
       setFeedback(safeText);
     } catch (error) {
-      console.error('Error in updateFeedback:', error);
+      logger.error('Error in updateFeedback:', error);
       setFeedback('');
     }
   }, []);
@@ -71,7 +72,7 @@ export const useFeedbackViewModel = (userId: string | null) => {
 
     try {
       const data = await apiService.sendFeedback(feedback.trim(), userId);
-      console.log('✅ Feedback submitted successfully:', data);
+      logger.debug('Feedback submitted successfully');
       
       setSubmitStatus({
         loading: false,
@@ -83,7 +84,7 @@ export const useFeedbackViewModel = (userId: string | null) => {
       resetFeedback();
       return true;
     } catch (error) {
-      console.error('❌ Error submitting feedback:', error);
+      logger.error('Error submitting feedback:', error);
       setSubmitStatus({
         loading: false,
         success: false,

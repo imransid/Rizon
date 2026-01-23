@@ -25,6 +25,6 @@ export const onboardingData: OnboardingSlide[] = [
   {
     title: 'Get Started',
     description: 'Join thousands of users who are already enjoying our premium experience.',
-    icon: '🚀',
+    icon: '🏦',
   },
 ];

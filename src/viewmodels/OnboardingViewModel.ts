@@ -6,11 +6,14 @@ import {
   withTiming,
   runOnJS,
 } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { Dimensions } from 'react-native';
 import { onboardingData, OnboardingSlide } from '../models/OnboardingSlide';
 import { socketService, OnboardingReplyData } from '../services/SocketService';
 import { apiService } from '../services/ApiService';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { logger } from '../utils/logger';
+import { STORAGE_KEYS, TIMEOUTS } from '../constants/config';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -18,8 +21,6 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
  * ViewModel: OnboardingViewModel
  * Manages the state and business logic for the onboarding screen
  */
-const USER_ID_STORAGE_KEY = '@rizon:userId';
-const BOTTOM_SHEET_SHOWN_KEY = '@rizon:bottomSheetShown';
 
 export const useOnboardingViewModel = () => {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -40,13 +41,14 @@ export const useOnboardingViewModel = () => {
     isOnboarded: boolean;
     onboardingCompletedAt: string | null;
   } | null>(null);
-  const scrollViewRef = useAnimatedRef<any>();
+  const scrollViewRef = useAnimatedRef<Animated.ScrollView>();
   const scrollX = useSharedValue(0);
   const glassOpacity = useSharedValue(0.6);
   const darkOverlayOpacity = useSharedValue(0.7);
   const previousIndex = useSharedValue(-1);
   const timeoutRef = useRef<number | null>(null);
   const hasCheckedBackendStatus = useRef(false);
+
 
   /**
    * Safely shows bottom sheet if not already shown
@@ -59,19 +61,18 @@ export const useOnboardingViewModel = () => {
   }) => {
     try {
       // Check if we've already shown the bottom sheet
-      const hasShown = await AsyncStorage.getItem(BOTTOM_SHEET_SHOWN_KEY);
+      const hasShown = await AsyncStorage.getItem(STORAGE_KEYS.BOTTOM_SHEET_SHOWN);
       if (hasShown === 'true') {
-        console.log('ℹ️ Bottom sheet already shown, skipping');
+        logger.debug('Bottom sheet already shown, skipping');
         return;
       }
 
       // Mark as shown and display
-      await AsyncStorage.setItem(BOTTOM_SHEET_SHOWN_KEY, 'true');
+      await AsyncStorage.setItem(STORAGE_KEYS.BOTTOM_SHEET_SHOWN, 'true');
       setOnboardingUserData(userData);
       setShowBottomSheet(true);
-      console.log('📋 Bottom sheet shown');
     } catch (error) {
-      console.error('Error showing bottom sheet:', error);
+      logger.error('Error showing bottom sheet:', error);
       // Still try to show it if storage fails
       setOnboardingUserData(userData);
       setShowBottomSheet(true);
@@ -82,7 +83,7 @@ export const useOnboardingViewModel = () => {
    * Handles onboarding reply from server
    */
   const handleOnboardingReply = useCallback(async (data: OnboardingReplyData) => {
-    console.log('✅ Onboarding confirmed by server:', data);
+    logger.info('Onboarding confirmed by server');
     
     // Clear timeout if it exists
     if (timeoutRef.current) {
@@ -105,7 +106,7 @@ export const useOnboardingViewModel = () => {
    * This is called when backend detects onboarding completion and sends notification
    */
   const handleOnboardingNotification = useCallback(async (data: OnboardingReplyData) => {
-    console.log('📬 Backend notification: User just got onboarded:', data);
+    logger.info('Backend notification: User just got onboarded');
     
     // Store user data and show bottom sheet immediately (with safety check)
     await showBottomSheetSafely(data.user);
@@ -117,26 +118,22 @@ export const useOnboardingViewModel = () => {
   const checkAndShowBottomSheetIfRecentlyOnboarded = useCallback(async (userId: string) => {
     try {
       // First check if we've already shown the bottom sheet
-      const hasShown = await AsyncStorage.getItem(BOTTOM_SHEET_SHOWN_KEY);
+      const hasShown = await AsyncStorage.getItem(STORAGE_KEYS.BOTTOM_SHEET_SHOWN);
       if (hasShown === 'true') {
-        console.log('ℹ️ Bottom sheet already shown, skipping backend check');
+        logger.debug('Bottom sheet already shown, skipping backend check');
         return;
       }
 
-      console.log('🔍 Checking backend for user onboarding status...');
+      logger.debug('Checking backend for user onboarding status');
       const userData = await apiService.getUserData(userId);
-      
-      console.log('📊 User data from backend:', userData);
       
       // Check if user was recently onboarded (within last 5 minutes)
       if (userData.isOnboarded && apiService.isRecentlyOnboarded(userData.onboardingCompletedAt)) {
-        console.log('✅ User was recently onboarded, showing bottom sheet');
+        logger.info('User was recently onboarded, showing bottom sheet');
         await showBottomSheetSafely(userData);
-      } else {
-        console.log('ℹ️ User not recently onboarded or not onboarded yet');
       }
     } catch (error) {
-      console.error('❌ Error checking user status from backend:', error);
+      logger.error('Error checking user status from backend:', error);
       // Don't show error to user, just log it
     }
   }, [showBottomSheetSafely]);
@@ -147,20 +144,18 @@ export const useOnboardingViewModel = () => {
   useEffect(() => {
     const initializeUser = async () => {
       try {
-        // Get or create user ID
-        let storedUserId = await AsyncStorage.getItem(USER_ID_STORAGE_KEY);
-        if (!storedUserId) {
-          // Generate a unique user ID
-          storedUserId = `user-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-          await AsyncStorage.setItem(USER_ID_STORAGE_KEY, storedUserId);
-        }
-        setUserId(storedUserId);
+        // Generate a new unique user ID on each app reload (no storage)
+        const newUserId = `user-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+        setUserId(newUserId);
+
+        // Clear bottom sheet shown flag for new user session
+        await AsyncStorage.removeItem(STORAGE_KEYS.BOTTOM_SHEET_SHOWN);
 
         // Connect socket
         socketService.connect();
 
         // Register user with socket for targeted notifications
-        socketService.registerUser(storedUserId);
+        socketService.registerUser(newUserId);
 
         // Set up listeners - the service will handle connection timing
         socketService.onOnboardingReply(handleOnboardingReply);
@@ -172,28 +167,28 @@ export const useOnboardingViewModel = () => {
           hasCheckedBackendStatus.current = true;
           
           let attempts = 0;
-          const maxAttempts = 10; // 5 seconds max wait (10 * 500ms)
+          const maxAttempts = TIMEOUTS.SOCKET_CONNECTION_MAX_ATTEMPTS;
           
           // Wait for socket connection before checking backend
           const checkWhenConnected = () => {
             attempts++;
             if (socketService.connected) {
-              checkAndShowBottomSheetIfRecentlyOnboarded(storedUserId);
+              checkAndShowBottomSheetIfRecentlyOnboarded(newUserId);
             } else if (attempts < maxAttempts) {
               // Wait a bit and try again
-              setTimeout(checkWhenConnected, 500);
+              setTimeout(checkWhenConnected, TIMEOUTS.SOCKET_CONNECTION_CHECK);
             } else {
               // Timeout: check anyway (might work with HTTP even if socket fails)
-              console.warn('Socket connection timeout, checking backend anyway');
-              checkAndShowBottomSheetIfRecentlyOnboarded(storedUserId);
+              logger.warn('Socket connection timeout, checking backend anyway');
+              checkAndShowBottomSheetIfRecentlyOnboarded(newUserId);
             }
           };
           
           // Start checking after initial delay
-          setTimeout(checkWhenConnected, 500);
+          setTimeout(checkWhenConnected, TIMEOUTS.SOCKET_CONNECTION_CHECK);
         }
       } catch (error) {
-        console.error('Error initializing user:', error);
+        logger.error('Error initializing user:', error);
       }
     };
 
@@ -213,8 +208,56 @@ export const useOnboardingViewModel = () => {
    */
   const handleCloseBottomSheet = useCallback(() => {
     setShowBottomSheet(false);
-    // TODO: Navigate to main app after closing bottom sheet
   }, []);
+
+  /**
+   * Resets all app state - like restarting the app
+   * Called after feedback is submitted successfully
+   */
+  const resetAppState = useCallback(async () => {
+    try {
+      logger.debug('Resetting app state');
+      
+      // Generate new user ID
+      const newUserId = `user-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+      setUserId(newUserId);
+
+      // Reset onboarding state
+      setCurrentIndex(0);
+      setOnboardingStatus({
+        loading: false,
+        success: false,
+        error: null,
+      });
+      setShowBottomSheet(false);
+      setOnboardingUserData(null);
+
+      // Clear AsyncStorage
+      await AsyncStorage.removeItem(STORAGE_KEYS.BOTTOM_SHEET_SHOWN);
+
+      // Reset scroll position
+      scrollX.value = 0;
+      if (scrollViewRef.current) {
+        scrollViewRef.current.scrollTo({
+          x: 0,
+          animated: false,
+        });
+      }
+
+      // Reset glass and overlay opacity
+      glassOpacity.value = 0.6;
+      darkOverlayOpacity.value = 0.7;
+      previousIndex.value = -1;
+
+      // Re-register new user with socket
+      socketService.registerUser(newUserId);
+
+      // Reset backend status check flag
+      hasCheckedBackendStatus.current = false;
+    } catch (error) {
+      logger.error('Error resetting app state:', error);
+    }
+  }, [scrollX, glassOpacity, darkOverlayOpacity, previousIndex, scrollViewRef]);
 
   /**
    * Updates the current slide index
@@ -247,11 +290,11 @@ export const useOnboardingViewModel = () => {
    */
   const handleOnboardingComplete = () => {
     if (!userId) {
-      console.error('User ID not available');
+      logger.error('User ID not available');
       setOnboardingStatus({
         loading: false,
         success: false,
-        error: 'User ID not available',
+        error: 'Unable to complete onboarding. Please try again.',
       });
       return;
     }
@@ -274,17 +317,17 @@ export const useOnboardingViewModel = () => {
     timeoutRef.current = setTimeout(() => {
       setOnboardingStatus((prev) => {
         if (prev.loading) {
-          console.warn('Onboarding reply timeout');
+          logger.warn('Onboarding reply timeout');
           return {
             loading: false,
             success: false,
-            error: 'Server response timeout',
+            error: 'Request timed out. Please check our connection and try again.',
           };
         }
         return prev;
       });
       timeoutRef.current = null;
-    }, 10000); // 10 second timeout
+    }, TIMEOUTS.ONBOARDING_REPLY);
   };
 
   /**
@@ -324,5 +367,6 @@ export const useOnboardingViewModel = () => {
     handleScroll,
     updateCurrentIndex,
     handleCloseBottomSheet,
+    resetAppState,
   };
 };

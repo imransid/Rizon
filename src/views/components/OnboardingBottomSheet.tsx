@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Modal,
   View,
@@ -13,8 +13,13 @@ import Animated, {
   useAnimatedStyle,
   withSpring,
   withTiming,
+  runOnJS,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { FeedbackBottomSheet } from './FeedbackBottomSheet';
+import { ReviewBottomSheet } from './ReviewBottomSheet';
+import { AppStoreBottomSheet } from './AppStoreBottomSheet';
+import { logger } from '../../utils/logger';
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
 const BOTTOM_SHEET_HEIGHT = SCREEN_HEIGHT * 0.4 + 50;
@@ -28,6 +33,9 @@ interface OnboardingBottomSheetProps {
     isOnboarded: boolean;
     onboardingCompletedAt: string | null;
   };
+  onResetApp?: () => void;
+  onFadeOutContent?: () => void;
+  onReviewSheetClose?: () => void;
 }
 
 /**
@@ -38,26 +46,53 @@ export const OnboardingBottomSheet: React.FC<OnboardingBottomSheetProps> = ({
   visible,
   onClose,
   userData,
+  onResetApp,
+  onFadeOutContent,
+  onReviewSheetClose,
 }) => {
+  const [showFeedbackSheet, setShowFeedbackSheet] = useState(false);
+  const [showReviewSheet, setShowReviewSheet] = useState(false);
+  const [showAppStoreSheet, setShowAppStoreSheet] = useState(false);
+  const [isTransitioningToFeedback, setIsTransitioningToFeedback] = useState(false);
+  const [reviewLeft, setReviewLeft] = useState(false);
   const translateY = useSharedValue(BOTTOM_SHEET_HEIGHT);
   const backdropOpacity = useSharedValue(0);
+  const isAnimatingRef = useRef(false);
 
+  const openFeedbackSheet = React.useCallback(() => {
+    setIsTransitioningToFeedback(false);
+    setShowFeedbackSheet(true);
+  }, []);
+
+  // Handle opening animation
   useEffect(() => {
-    if (visible) {
-      // Show backdrop immediately
-      backdropOpacity.value = withTiming(1, { duration: 200 });
-      // Start animation after backdrop is visible
-      setTimeout(() => {
-        translateY.value = withSpring(0, {
-          damping: 25,
-          stiffness: 100,
-        });
-      }, 100);
-    } else {
-      translateY.value = withTiming(BOTTOM_SHEET_HEIGHT, { duration: 250 });
-      backdropOpacity.value = withTiming(0, { duration: 250 });
+    if (visible && !isTransitioningToFeedback && !showFeedbackSheet) {
+      // Reset and animate in
+      translateY.value = BOTTOM_SHEET_HEIGHT;
+      backdropOpacity.value = 0;
+      isAnimatingRef.current = true;
+      
+      // Animate backdrop
+      backdropOpacity.value = withTiming(1, { duration: 300 });
+      
+      // Animate sheet up
+      translateY.value = withSpring(0, {
+        damping: 20,
+        stiffness: 90,
+        mass: 0.8,
+      });
     }
-  }, [visible]);
+  }, [visible, isTransitioningToFeedback, showFeedbackSheet, translateY, backdropOpacity]);
+
+  // Handle closing animation
+  useEffect(() => {
+    if (!visible && !showFeedbackSheet && !isTransitioningToFeedback) {
+      translateY.value = withTiming(BOTTOM_SHEET_HEIGHT, { duration: 300 });
+      backdropOpacity.value = withTiming(0, { duration: 300 });
+      setIsTransitioningToFeedback(false);
+      isAnimatingRef.current = false;
+    }
+  }, [visible, showFeedbackSheet, isTransitioningToFeedback, translateY, backdropOpacity]);
 
   const bottomSheetAnimatedStyle = useAnimatedStyle(() => {
     return {
@@ -72,73 +107,178 @@ export const OnboardingBottomSheet: React.FC<OnboardingBottomSheetProps> = ({
   });
 
   const handleNotYet = () => {
+    if (isTransitioningToFeedback) return;
+    setIsTransitioningToFeedback(true);
+
+    // Close the current bottom sheet first
     onClose();
+    
+    // Then open feedback sheet after a delay to ensure parent modal closes first
+    setTimeout(() => {
+      setIsTransitioningToFeedback(false);
+      setShowFeedbackSheet(true);
+    }, 200);
+    
+    // Fallback: Force open if state didn't update (iOS safety)
+    setTimeout(() => {
+      if (!showFeedbackSheet) {
+        logger.warn('Fallback: Force opening feedback sheet');
+        setShowFeedbackSheet(true);
+        setIsTransitioningToFeedback(false);
+      }
+    }, 400);
   };
+
+  const handleCloseFeedbackSheet = React.useCallback(() => {
+    setShowFeedbackSheet(false);
+    // Close the parent onboarding bottom sheet after a small delay
+    setTimeout(() => {
+      onClose();
+    }, 100);
+  }, [onClose]);
+
+  const handleFeedbackSubmitted = React.useCallback(() => {
+    setShowFeedbackSheet(false);
+    onClose();
+    if (onResetApp) {
+      onResetApp();
+    }
+  }, [onClose, onResetApp]);
 
   const handleYesLovingIt = () => {
+    // Fade out onboarding content immediately
+    if (onFadeOutContent) {
+      onFadeOutContent();
+    }
+    
     onClose();
+    // Open review bottom sheet after a short delay for smooth transition
+    setTimeout(() => {
+      setShowReviewSheet(true);
+    }, 300);
   };
 
-  if (!visible) {
-    return null;
-  }
+  const handleCloseReviewSheet = () => {
+    setShowReviewSheet(false);
+    // Show app store bottom sheet when review sheet is closed without leaving review
+    if (!reviewLeft) {
+      setTimeout(() => {
+        setShowAppStoreSheet(true);
+      }, 300);
+    }
+    // Reset review left flag
+    setReviewLeft(false);
+    // Notify parent that review sheet is closed so content can fade back in
+    if (onReviewSheetClose) {
+      onReviewSheetClose();
+    }
+  };
+
+  const handleLeaveReview = () => {
+    // Handle review action (e.g., open app store)
+    setReviewLeft(true);
+    setShowReviewSheet(false);
+    // Note: resetAppState and app store redirect are handled in ReviewBottomSheet
+  };
+
+  const handleCloseAppStoreSheet = () => {
+    setShowAppStoreSheet(false);
+  };
 
   return (
-    <Modal
-      visible={true}
-      transparent={true}
-      animationType="none"
-      statusBarTranslucent={true}
-      onRequestClose={onClose}
-      presentationStyle="overFullScreen"
-    >
-      <View style={styles.modalWrapper}>
-        <TouchableWithoutFeedback onPress={onClose}>
-          <Animated.View style={[styles.backdrop, backdropAnimatedStyle]} />
-        </TouchableWithoutFeedback>
+    <>
+      <Modal
+        visible={visible}
+        transparent={true}
+        animationType="none"
+        statusBarTranslucent={true}
+        onRequestClose={() => {
+          // Don't close if transitioning to feedback
+          if (!isTransitioningToFeedback) {
+            onClose();
+          }
+        }}
+        presentationStyle="overFullScreen"
+        hardwareAccelerated={true}
+      >
+        <View style={styles.modalWrapper} pointerEvents="box-none">
+          <TouchableWithoutFeedback
+            onPress={isTransitioningToFeedback ? undefined : onClose}
+            disabled={isTransitioningToFeedback}
+          >
+            <Animated.View style={[styles.backdrop, backdropAnimatedStyle]} />
+          </TouchableWithoutFeedback>
 
-        <Animated.View style={[styles.bottomSheet, bottomSheetAnimatedStyle]}>
-          <SafeAreaView edges={['bottom']} style={styles.content}>
-            {/* Handle bar */}
-            <View style={styles.handleBar} />
+          <Animated.View 
+            style={[styles.bottomSheet, bottomSheetAnimatedStyle]}
+            pointerEvents="box-none"
+          >
+            <SafeAreaView edges={['bottom']} style={styles.content}>
+              {/* Handle bar */}
+              <View style={styles.handleBar} />
 
-            {/* Logo */}
-            <View style={styles.logoContainer}>
-              <View style={styles.logoBox}>
-                <Text style={styles.logoText}>RIZON</Text>
+              {/* Logo */}
+              <View style={styles.logoContainer}>
+                <View style={styles.logoBox}>
+                  <Text style={styles.logoText}>RIZON</Text>
+                </View>
               </View>
-            </View>
 
-            {/* Title */}
-            <Text style={styles.title}>Enjoying Rizon so far?</Text>
+              {/* Title */}
+              <Text style={styles.title}>Enjoying Rizon so far?</Text>
 
-            {/* Subtitle */}
-            <Text style={styles.subtitle}>
-              our feedback helps us build a better money experience.
-            </Text>
+              {/* Subtitle */}
+              <Text style={styles.subtitle}>
+                our feedback helps us build a better money experience.
+              </Text>
 
-            {/* Buttons */}
-            <View style={styles.buttonsContainer}>
-              <TouchableOpacity
-                style={styles.notYetButton}
-                onPress={handleNotYet}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.notYetButtonText}>Not yet</Text>
-              </TouchableOpacity>
+              {/* Buttons */}
+              <View style={styles.buttonsContainer}>
+                <TouchableOpacity
+                  style={[styles.notYetButton, isTransitioningToFeedback && styles.notYetButtonDisabled]}
+                  onPress={handleNotYet}
+                  activeOpacity={0.7}
+                  disabled={isTransitioningToFeedback}
+                >
+                  <Text style={styles.notYetButtonText}>Not yet</Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                style={styles.yesButton}
-                onPress={handleYesLovingIt}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.yesButtonText}>Yes, loving it</Text>
-              </TouchableOpacity>
-            </View>
-          </SafeAreaView>
-        </Animated.View>
-      </View>
-    </Modal>
+                <TouchableOpacity
+                  style={styles.yesButton}
+                  onPress={handleYesLovingIt}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.yesButtonText}>Yes, loving it</Text>
+                </TouchableOpacity>
+              </View>
+            </SafeAreaView>
+          </Animated.View>
+        </View>
+      </Modal>
+
+      {/* Feedback Bottom Sheet - rendered as separate modal */}
+      <FeedbackBottomSheet
+        visible={showFeedbackSheet}
+        onClose={handleCloseFeedbackSheet}
+        userId={userData?.id || null}
+        onSubmit={handleFeedbackSubmitted}
+      />
+
+      {/* Review Bottom Sheet - rendered as separate modal */}
+      <ReviewBottomSheet
+        visible={showReviewSheet}
+        onClose={handleCloseReviewSheet}
+        onLeaveReview={handleLeaveReview}
+        onResetApp={onResetApp}
+      />
+
+      {/* App Store Bottom Sheet - rendered as separate modal */}
+      <AppStoreBottomSheet
+        visible={showAppStoreSheet}
+        onClose={handleCloseAppStoreSheet}
+        onResetApp={onResetApp}
+      />
+    </>
   );
 };
 
@@ -149,11 +289,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   backdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
   },
   bottomSheet: {
@@ -168,7 +304,7 @@ const styles = StyleSheet.create({
       width: 0,
       height: -4,
     },
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.25,
     shadowRadius: 20,
     elevation: 20,
   },
@@ -247,6 +383,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 52,
+  },
+  notYetButtonDisabled: {
+    opacity: 0.6,
   },
   notYetButtonText: {
     fontSize: 16,

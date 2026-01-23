@@ -11,6 +11,11 @@ Rizon is a React Native application built with TypeScript that demonstrates a so
 - MVVM architecture pattern
 - Cross-platform support (iOS & Android)
 
+## 📖 Documentation
+
+- **[Developer Documentation](./DEVELOPER.md)** - Comprehensive guide for developers including architecture, API reference, testing, and more
+- **[Backend Documentation](./backend/README.md)** - Backend server setup and API documentation
+
 ## ✨ Features
 
 - **Animated Onboarding Flow**: Smooth, interactive onboarding slides with parallax effects
@@ -209,7 +214,7 @@ To use a physical device, update the override constants:
 
 ```typescript
 // In src/services/ApiService.ts and SocketService.ts
-const DEV_API_URL_OVERRIDE = 'http://192.168.1.100:3000'; // Your machine's IP
+const DEV_API_URL_OVERRIDE = 'http://192.168.1.100:3000'; // our machine's IP
 ```
 
 ### Environment Variables
@@ -329,7 +334,7 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 
 ## 📄 License
 
-[Add your license here]
+[Add our license here]
 
 ## 👥 Authors
 

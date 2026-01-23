@@ -42,6 +42,7 @@ export const OnboardingView: React.FC = () => {
     showBottomSheet,
     onboardingUserData,
     handleCloseBottomSheet,
+    resetAppState,
   } = useOnboardingViewModel();
 
   const scrollHandler = useAnimatedScrollHandler({
@@ -52,14 +53,15 @@ export const OnboardingView: React.FC = () => {
 
   // Shared value for content visibility
   const contentOpacityValue = useSharedValue(1);
+  const [isReviewSheetVisible, setIsReviewSheetVisible] = React.useState(false);
 
-  // Update content opacity when bottom sheet visibility changes
+  // Update content opacity when bottom sheet visibility changes or review sheet is visible
   React.useEffect(() => {
-    console.log('🎯 OnboardingView - showBottomSheet changed:', showBottomSheet);
-    contentOpacityValue.value = withTiming(showBottomSheet ? 0 : 1, {
+    const shouldHide = showBottomSheet || isReviewSheetVisible;
+    contentOpacityValue.value = withTiming(shouldHide ? 0 : 1, {
       duration: 300,
     });
-  }, [showBottomSheet]);
+  }, [showBottomSheet, isReviewSheetVisible]);
 
   // Glass overlay animated style
   const glassOverlayStyle = useAnimatedStyle(() => {
@@ -85,68 +87,73 @@ export const OnboardingView: React.FC = () => {
   const isLastSlide = currentIndex === slides.length - 1;
 
   return (
-    <SafeAreaProvider>
-      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-      <ImageBackground
-        source={backgroundImage}
-        style={styles.backgroundImage}
-        resizeMode="cover"
-      >
-        {/* Dark overlay for depth */}
-        <Animated.View style={[styles.darkOverlay, darkOverlayStyle]} />
-        
-        {/* Animated glass overlay */}
-        <Animated.View style={[styles.glassOverlay, glassOverlayStyle]} />
-
-        {/* Onboarding content - hidden when bottom sheet is visible */}
-        <Animated.View 
-          style={[styles.container, contentOpacity]}
-          pointerEvents={showBottomSheet ? 'none' : 'auto'}
+    <>
+      <SafeAreaProvider>
+        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
+        <ImageBackground
+          source={backgroundImage}
+          style={styles.backgroundImage}
+          resizeMode="cover"
         >
-          <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-            {/* Slides */}
-            <Animated.ScrollView
-              ref={scrollViewRef as any}
-              horizontal
-              pagingEnabled
-              showsHorizontalScrollIndicator={false}
-              onScroll={scrollHandler}
-              scrollEventThrottle={16}
-              style={styles.scrollView}
-              bounces={false}
-            >
-              {slides.map((item, index) => (
-                <OnboardingSlide
-                  key={index}
-                  item={item}
-                  index={index}
-                  scrollX={scrollX}
-                />
-              ))}
-            </Animated.ScrollView>
+          {/* Dark overlay for depth */}
+          <Animated.View style={[styles.darkOverlay, darkOverlayStyle]} />
+          
+          {/* Animated glass overlay */}
+          <Animated.View style={[styles.glassOverlay, glassOverlayStyle]} />
 
-            {/* Pagination with glass effect */}
-            <PaginationDots
-              totalSlides={slides.length}
-              currentIndex={currentIndex}
-            />
+          {/* Onboarding content - hidden when bottom sheet or review sheet is visible */}
+          <Animated.View 
+            style={[styles.container, contentOpacity]}
+            pointerEvents={showBottomSheet || isReviewSheetVisible ? 'none' : 'auto'}
+          >
+            <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+              {/* Slides */}
+              <Animated.ScrollView
+                ref={scrollViewRef as any}
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                onScroll={scrollHandler}
+                scrollEventThrottle={16}
+                style={styles.scrollView}
+                bounces={false}
+              >
+                {slides.map((item, index) => (
+                  <OnboardingSlide
+                    key={index}
+                    item={item}
+                    index={index}
+                    scrollX={scrollX}
+                  />
+                ))}
+              </Animated.ScrollView>
 
-            {/* Action Button with glass effect */}
-            <NextButton
-              onPress={handleNext}
-              isLastSlide={isLastSlide}
-            />
-          </SafeAreaView>
-        </Animated.View>
-      </ImageBackground>
+              {/* Pagination with glass effect */}
+              <PaginationDots
+                totalSlides={slides.length}
+                currentIndex={currentIndex}
+              />
 
-      {/* Onboarding Bottom Sheet */}
+              {/* Action Button with glass effect */}
+              <NextButton
+                onPress={handleNext}
+                isLastSlide={isLastSlide}
+              />
+            </SafeAreaView>
+          </Animated.View>
+        </ImageBackground>
+      </SafeAreaProvider>
+
+      {/* Onboarding Bottom Sheet - Outside SafeAreaProvider for proper Modal rendering */}
       <OnboardingBottomSheet
         visible={showBottomSheet}
         onClose={handleCloseBottomSheet}
         userData={onboardingUserData || undefined}
+        onResetApp={resetAppState}
+        onFadeOutContent={() => setIsReviewSheetVisible(true)}
+        onReviewSheetClose={() => setIsReviewSheetVisible(false)}
       />
-    </SafeAreaProvider>
+    </>
   );
 };
 

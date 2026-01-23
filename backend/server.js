@@ -4,7 +4,7 @@ const { Server } = require('socket.io');
 const httpServer = createServer();
 const io = new Server(httpServer, {
   cors: {
-    origin: '*', // In production, specify our mobile app's origin
+    origin: process.env.CORS_ORIGIN || '*', // In production, specify our mobile app's origin
     methods: ['GET', 'POST'],
   },
 });
@@ -19,19 +19,28 @@ const userSockets = new Map();
 
 // HTTP endpoints
 httpServer.on('request', (req, res) => {
-  // Enable CORS
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-
-  if (req.method === 'OPTIONS') {
-    res.writeHead(200);
-    res.end();
+  // Skip socket.io requests - let Socket.IO handle them
+  if (req.url && req.url.startsWith('/socket.io/')) {
     return;
   }
 
   const url = new URL(req.url, `http://${req.headers.host}`);
   const path = url.pathname;
+
+  // Enable CORS headers
+  const corsOrigin = process.env.CORS_ORIGIN || '*';
+  const corsHeaders = {
+    'Access-Control-Allow-Origin': corsOrigin,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Content-Type': 'application/json'
+  };
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(200, corsHeaders);
+    res.end();
+    return;
+  }
 
   // GET /users/:userId - Get user data
   if (req.method === 'GET' && path.startsWith('/users/')) {
@@ -47,8 +56,36 @@ httpServer.on('request', (req, res) => {
       };
     }
 
-    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.writeHead(200, corsHeaders);
     res.end(JSON.stringify(users[userId]));
+    return;
+  }
+
+  // POST /feedback - Submit feedback (HTTP fallback)
+  if (req.method === 'POST' && path === '/feedback') {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk.toString();
+    });
+    req.on('end', () => {
+      try {
+        const { message, userId } = JSON.parse(body);
+        
+        // Store feedback (in production, save to database)
+        const feedbackId = `feedback-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+        console.log(`📝 Feedback received via HTTP: ${feedbackId} from user ${userId}`);
+        
+        res.writeHead(200, corsHeaders);
+        res.end(JSON.stringify({
+          success: true,
+          message: 'Feedback received',
+          feedbackId: feedbackId,
+        }));
+      } catch (error) {
+        res.writeHead(400, corsHeaders);
+        res.end(JSON.stringify({ success: false, message: 'Invalid request' }));
+      }
+    });
     return;
   }
 
@@ -80,7 +117,7 @@ httpServer.on('request', (req, res) => {
       console.log(`📬 Notification sent to user ${userId} via socket`);
     }
 
-    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.writeHead(200, corsHeaders);
     res.end(JSON.stringify({
       success: true,
       user: users[userId],
@@ -90,13 +127,13 @@ httpServer.on('request', (req, res) => {
 
   // GET /health - Health check
   if (req.method === 'GET' && path === '/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.writeHead(200, corsHeaders);
     res.end(JSON.stringify({ status: 'ok' }));
     return;
   }
 
   // 404 for other routes
-  res.writeHead(404, { 'Content-Type': 'application/json' });
+  res.writeHead(404, corsHeaders);
   res.end(JSON.stringify({ error: 'Not found' }));
 });
 
@@ -156,6 +193,78 @@ io.on('connection', (socket) => {
     console.log(`✅ Onboarding reply and notification sent to ${socket.id}`);
   });
 
+  // Listen for feedback submission - use 'on' to keep listener active
+  socket.on('feedback:send', (data, callback) => {
+    console.log(`\n📝 ===== FEEDBACK RECEIVED =====`);
+    console.log(`Socket ID: ${socket.id}`);
+    console.log(`Socket connected: ${socket.connected}`);
+    console.log(`Data received:`, JSON.stringify(data, null, 2));
+    console.log(`===============================\n`);
+    
+    try {
+      const { message, userId, timestamp } = data;
+      
+      // Validate data
+      if (!message || !userId) {
+        console.error('❌ Missing required fields:', { message: !!message, userId: !!userId });
+        const errorResponse = {
+          success: false,
+          message: 'Missing required fields: message and userId',
+        };
+        socket.emit('feedback:error', errorResponse);
+        if (callback) callback({ received: true, error: errorResponse });
+        return;
+      }
+
+      // Store feedback (in production, save to database)
+      const feedbackId = `feedback-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+      console.log(`✅ Feedback stored: ${feedbackId} from user ${userId}`);
+      
+      // Prepare success reply
+      const replyData = {
+        success: true,
+        message: 'Feedback received successfully',
+        feedbackId: feedbackId,
+        timestamp: timestamp || new Date().toISOString(),
+      };
+      
+      // Send acknowledgment callback if provided
+      if (callback) {
+        callback({ received: true, processing: true });
+      }
+      
+      // Emit success reply immediately
+      console.log(`\n📤 ===== SENDING FEEDBACK REPLY =====`);
+      console.log(`To Socket ID: ${socket.id}`);
+      console.log(`Socket connected: ${socket.connected}`);
+      console.log(`Reply data:`, JSON.stringify(replyData, null, 2));
+      
+      // Emit directly to the socket - try multiple methods
+      try {
+        socket.emit('feedback:reply', replyData);
+        console.log(`✅ Method 1: socket.emit('feedback:reply') - SUCCESS`);
+        
+        // Also try with volatile in case connection is unstable
+        socket.volatile.emit('feedback:reply', replyData);
+        console.log(`✅ Method 2: socket.volatile.emit('feedback:reply') - SENT`);
+        
+        console.log(`📊 Socket still connected after emit: ${socket.connected}`);
+        console.log(`==========================================\n`);
+      } catch (emitError) {
+        console.error(`❌ Error emitting feedback:reply:`, emitError);
+        throw emitError;
+      }
+    } catch (error) {
+      console.error('❌ Error processing feedback:', error);
+      const errorResponse = {
+        success: false,
+        message: 'Error processing feedback: ' + error.message,
+      };
+      socket.emit('feedback:error', errorResponse);
+      if (callback) callback({ received: true, error: errorResponse });
+    }
+  });
+
   // Handle disconnection
   socket.on('disconnect', (reason) => {
     console.log(`❌ Client disconnected: ${socket.id}, reason: ${reason}`);
@@ -182,8 +291,11 @@ httpServer.listen(PORT, () => {
   console.log(`   Listen: 'user:onboarded:reply' - Receive onboarding confirmation`);
   console.log(`   Listen: 'user:onboarded:notification' - Backend notification when onboarding completes`);
   console.log(`   Emit: 'user:register' - Register userId to socket mapping`);
+  console.log(`   Emit: 'feedback:send' - Send user feedback`);
+  console.log(`   Listen: 'feedback:reply' - Receive feedback confirmation`);
   console.log(`\n📡 HTTP endpoints:`);
   console.log(`   GET /users/:userId - Get user data`);
   console.log(`   POST /users/:userId/onboard - Simulate onboarding completion`);
+  console.log(`   POST /feedback - Submit feedback (HTTP fallback)`);
   console.log(`   GET /health - Health check`);
 });

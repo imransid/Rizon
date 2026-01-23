@@ -21,6 +21,8 @@ import { socketService } from '../../services/SocketService';
 import { apiService } from '../../services/ApiService';
 import { RizonInput } from './RizonInput';
 import { useToast } from '../../services/ToastService';
+import { logger } from '../../utils/logger';
+import { FEEDBACK_LIMITS } from '../../constants/config';
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
 const BOTTOM_SHEET_HEIGHT = SCREEN_HEIGHT * 0.42;
@@ -47,7 +49,7 @@ const FeedbackBottomSheetComponent: React.FC<FeedbackBottomSheetProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const { showToast } = useToast();
-  
+
   const translateY = useSharedValue(BOTTOM_SHEET_HEIGHT);
   const backdropOpacity = useSharedValue(0);
   const textInputRef = useRef<TextInput>(null);
@@ -62,9 +64,16 @@ const FeedbackBottomSheetComponent: React.FC<FeedbackBottomSheetProps> = ({
 
   useEffect(() => {
     if (visible) {
+      // Reset state
       setFeedback('');
       setIsSubmitting(false);
       setSubmitSuccess(false);
+
+      // Ensure initial position is off-screen
+      translateY.value = BOTTOM_SHEET_HEIGHT;
+      backdropOpacity.value = 0;
+
+      // Animate in
       backdropOpacity.value = withTiming(1, { duration: 200 });
       setTimeout(() => {
         translateY.value = withSpring(0, {
@@ -87,7 +96,7 @@ const FeedbackBottomSheetComponent: React.FC<FeedbackBottomSheetProps> = ({
         }
       }, 300);
     }
-  }, [visible]);
+  }, [visible, translateY, backdropOpacity]);
 
   const bottomSheetAnimatedStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: translateY.value }],
@@ -121,24 +130,24 @@ const FeedbackBottomSheetComponent: React.FC<FeedbackBottomSheetProps> = ({
 
     try {
       let result;
-      
+
       // Try socket.io first
       try {
-        console.log('📡 Attempting to send feedback via socket.io...');
+        logger.debug('Attempting to send feedback via socket.io');
         result = await socketService.sendFeedback(feedbackToSend, currentUserId);
-        console.log('✅ Feedback sent successfully via socket.io:', result.feedbackId);
+        logger.debug('Feedback sent successfully via socket.io');
       } catch (socketError) {
         // Fallback to HTTP API if socket fails
-        console.warn('⚠️ Socket.io failed, falling back to HTTP API:', socketError);
+        logger.warn('Socket.io failed, falling back to HTTP API:', socketError);
         try {
           result = await apiService.sendFeedback(feedbackToSend, currentUserId);
-          console.log('✅ Feedback sent successfully via HTTP API:', result.feedbackId);
+          logger.debug('Feedback sent successfully via HTTP API');
         } catch (httpError) {
-          console.error('❌ HTTP API also failed:', httpError);
+          logger.error('HTTP API also failed:', httpError);
           throw new Error('Failed to send feedback via both socket.io and HTTP');
         }
       }
-      
+
       // Verify success before any state updates
       if (!result || !result.success) {
         throw new Error(result?.message || 'Failed to send feedback');
@@ -147,7 +156,7 @@ const FeedbackBottomSheetComponent: React.FC<FeedbackBottomSheetProps> = ({
       // Request completed successfully - now update UI state
       // Check if component is still mounted before updating state
       if (!isMountedRef.current) {
-        console.log('⚠️ Component unmounted during request, but feedback was sent successfully');
+        logger.warn('Component unmounted during request, but feedback was sent successfully');
         return;
       }
 
@@ -173,31 +182,27 @@ const FeedbackBottomSheetComponent: React.FC<FeedbackBottomSheetProps> = ({
         }
       }, 300);
     } catch (error) {
-      console.error('❌ Error sending feedback:', error);
-      
+      logger.error('Error sending feedback:', error);
+
       // Check if component is still mounted before updating state
       if (!isMountedRef.current) {
-        console.log('⚠️ Component unmounted during failed request');
+        logger.warn('Component unmounted during failed request');
         return;
       }
 
       // Reset state on error - allow user to retry
       setIsSubmitting(false);
       setSubmitSuccess(false);
-      
+
       // Show error toast to inform user
-      const errorMessage = error instanceof Error 
-        ? error.message 
+      const errorMessage = error instanceof Error
+        ? error.message
         : 'Failed to send feedback. Please try again.';
       showToast(errorMessage, 'error', 3000);
-      
+
       // Don't close modal on error - let user see the error and try again
     }
   };
-
-  if (!visible) {
-    return null;
-  }
 
   return (
     <Modal
@@ -212,9 +217,10 @@ const FeedbackBottomSheetComponent: React.FC<FeedbackBottomSheetProps> = ({
         }
       }}
       presentationStyle="overFullScreen"
+      hardwareAccelerated={true}
     >
       <View style={styles.modalWrapper}>
-        <TouchableWithoutFeedback 
+        <TouchableWithoutFeedback
           onPress={() => {
             // Prevent closing while submitting to avoid race conditions
             if (!isSubmitting) {
@@ -230,39 +236,39 @@ const FeedbackBottomSheetComponent: React.FC<FeedbackBottomSheetProps> = ({
           {/* Static content container - NO animations here */}
           <View style={styles.staticContent}>
             <SafeAreaView edges={['bottom']} style={styles.safeArea}>
-                <View style={styles.handleBar} />
-                <Text style={styles.title}>Help us improve Rizon</Text>
-                <Text style={styles.instructions}>
-                  Tell us what didn't feel right, we read every message.
-                </Text>
+              <View style={styles.handleBar} />
+              <Text style={styles.title}>Help us improve Rizon</Text>
+              <Text style={styles.instructions}>
+                Tell us what didn't feel right, we read every message.
+              </Text>
 
-                {/* Custom Rizon Input Component */}
-                <View style={styles.inputContainer}>
-                  <RizonInput
-                    ref={textInputRef}
-                    placeholder="Type your feedback here..."
-                    multiline={true}
-                    value={feedback}
-                    onChangeText={handleTextChange}
-                    editable={!isSubmitting && !submitSuccess}
-                    blurOnSubmit={false}
-                    returnKeyType="default"
-                    maxLength={1000}
-                  />
-                </View>
+              {/* Custom Rizon Input Component */}
+              <View style={styles.inputContainer}>
+                <RizonInput
+                  ref={textInputRef}
+                  placeholder="Type our feedback here..."
+                  multiline={true}
+                  value={feedback}
+                  onChangeText={handleTextChange}
+                  editable={!isSubmitting && !submitSuccess}
+                  blurOnSubmit={false}
+                  returnKeyType="default"
+                  maxLength={FEEDBACK_LIMITS.MAX_LENGTH}
+                />
+              </View>
 
-                <TouchableOpacity
-                  style={[styles.sendButton, (feedback.trim().length === 0 || isSubmitting || !userId) && styles.sendButtonDisabled]}
-                  onPress={handleSendFeedback}
-                  activeOpacity={0.8}
-                  disabled={feedback.trim().length === 0 || isSubmitting || !userId}
-                >
-                  {isSubmitting ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.sendButtonText}>Send feedback</Text>
-                  )}
-                </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.sendButton, (feedback.trim().length === 0 || isSubmitting || !userId) && styles.sendButtonDisabled]}
+                onPress={handleSendFeedback}
+                activeOpacity={0.8}
+                disabled={feedback.trim().length === 0 || isSubmitting || !userId}
+              >
+                {isSubmitting ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.sendButtonText}>Send feedback</Text>
+                )}
+              </TouchableOpacity>
             </SafeAreaView>
           </View>
         </Animated.View>

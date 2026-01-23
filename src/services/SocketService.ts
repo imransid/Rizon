@@ -1,5 +1,7 @@
 import { Platform } from 'react-native';
 import { io, Socket } from 'socket.io-client';
+import { logger } from '../utils/logger';
+import { TIMEOUTS } from '../constants/config';
 
 /**
  * Service: SocketService
@@ -25,11 +27,11 @@ class SocketService {
    */
   connect(): void {
     if (this.socket?.connected) {
-      console.log('Socket already connected');
+      logger.debug('Socket already connected');
       return;
     }
 
-    console.log('Socket connecting to', this.SERVER_URL);
+    logger.debug('Socket connecting to', this.SERVER_URL);
     this.socket = io(this.SERVER_URL, {
       transports: ['polling', 'websocket'],
       reconnection: true,
@@ -38,17 +40,17 @@ class SocketService {
     });
 
     this.socket.on('connect', () => {
-      console.log('✅ Socket connected:', this.socket?.id);
+      logger.info('Socket connected:', this.socket?.id);
       this.isConnected = true;
     });
 
     this.socket.on('disconnect', (reason) => {
-      console.log('❌ Socket disconnected:', reason);
+      logger.warn('Socket disconnected:', reason);
       this.isConnected = false;
     });
 
     this.socket.on('connect_error', (error) => {
-      console.error('❌ Socket connection error:', error.message);
+      logger.error('Socket connection error:', error.message);
       this.isConnected = false;
     });
   }
@@ -61,7 +63,7 @@ class SocketService {
       this.socket.disconnect();
       this.socket = null;
       this.isConnected = false;
-      console.log('Socket disconnected');
+      logger.debug('Socket disconnected');
     }
   }
 
@@ -70,7 +72,7 @@ class SocketService {
    */
   emitUserOnboarded(userId: string, timestamp?: string): void {
     if (!this.socket || !this.isConnected) {
-      console.warn('Socket not connected, attempting to connect...');
+      logger.warn('Socket not connected, attempting to connect...');
       this.connect();
       // Wait a bit for connection, then try again
       setTimeout(() => {
@@ -80,7 +82,7 @@ class SocketService {
             timestamp: timestamp || new Date().toISOString(),
           });
         } else {
-          console.error('Failed to connect socket');
+          logger.error('Failed to connect socket after retry');
         }
       }, 1000);
       return;
@@ -90,7 +92,7 @@ class SocketService {
       userId,
       timestamp: timestamp || new Date().toISOString(),
     });
-    console.log('📤 Emitted user:onboarded event for userId:', userId);
+    logger.debug('Emitted user:onboarded event for userId:', userId);
   }
 
   /**
@@ -104,10 +106,10 @@ class SocketService {
         this.socket.off('user:onboarded:reply');
         
         this.socket.on('user:onboarded:reply', (data) => {
-          console.log('📥 Received onboarding reply:', data);
+          logger.debug('Received onboarding reply');
           callback(data);
         });
-        console.log('✅ Onboarding reply listener registered');
+        logger.debug('Onboarding reply listener registered');
       }
     };
 
@@ -152,13 +154,13 @@ class SocketService {
   registerUser(userId: string): void {
     if (this.socket && this.isConnected) {
       this.socket.emit('user:register', { userId });
-      console.log('📝 Registered user with socket:', userId);
+      logger.debug('Registered user with socket:', userId);
     } else {
       // Wait for connection then register
       if (this.socket) {
         this.socket.once('connect', () => {
           this.socket?.emit('user:register', { userId });
-          console.log('📝 Registered user with socket after connection:', userId);
+          logger.debug('Registered user with socket after connection:', userId);
         });
       }
     }
@@ -173,10 +175,10 @@ class SocketService {
         this.socket.off('user:onboarded:notification');
         
         this.socket.on('user:onboarded:notification', (data) => {
-          console.log('📬 Received onboarding notification from backend:', data);
+          logger.debug('Received onboarding notification from backend');
           callback(data);
         });
-        console.log('✅ Onboarding notification listener registered');
+        logger.debug('Onboarding notification listener registered');
       }
     };
 
@@ -217,6 +219,238 @@ class SocketService {
    */
   get connected(): boolean {
     return this.isConnected && this.socket?.connected === true;
+  }
+
+  /**
+   * Send feedback via socket.io - new simplified method
+   */
+  sendFeedback(message: string, userId: string): Promise<{
+    success: boolean;
+    message: string;
+    feedbackId?: string;
+  }> {
+    return new Promise((resolve, reject) => {
+      logger.debug('sendFeedback called - checking socket connection');
+      
+      // Ensure socket exists
+      if (!this.socket) {
+        logger.debug('Socket not initialized, connecting...');
+        this.connect();
+      }
+
+      // Check current connection status
+      const isConnected = this.socket?.connected === true;
+      logger.debug('Socket connection status:', isConnected ? 'connected' : 'not connected');
+
+      // If already connected, send immediately
+      if (isConnected) {
+        this.isConnected = true;
+        this.emitFeedbackMessage(message, userId, resolve, reject);
+        return;
+      }
+
+      // Wait for connection with timeout
+      let attempts = 0;
+      const maxAttempts = 30; // 3 seconds (30 * 100ms)
+      let connectionTimeout: number | null = null;
+      let checkInterval: number | null = null;
+      
+      // Start checking for connection
+      checkInterval = setInterval(() => {
+        attempts++;
+        
+        if (this.socket?.connected === true) {
+          // Connected! Clear timeout and interval, then send
+          logger.debug('Socket connected after', attempts, 'attempts');
+          if (connectionTimeout) {
+            clearTimeout(connectionTimeout);
+          }
+          clearInterval(checkInterval!);
+          this.isConnected = true;
+          this.emitFeedbackMessage(message, userId, resolve, reject);
+          return;
+        }
+        
+        // Check if max attempts reached
+        if (attempts >= maxAttempts) {
+          logger.warn('Socket connection timeout after', attempts, 'attempts');
+          if (connectionTimeout) {
+            clearTimeout(connectionTimeout);
+          }
+          clearInterval(checkInterval!);
+          reject(new Error('Unable to connect. Please check our internet connection and try again.'));
+          return;
+        }
+      }, 100);
+
+      // Overall timeout safety
+      connectionTimeout = setTimeout(() => {
+        if (!this.socket?.connected) {
+          logger.warn('Socket connection overall timeout');
+          clearInterval(checkInterval!);
+          reject(new Error('Connection timeout. Please check our internet connection and try again.'));
+        }
+      }, TIMEOUTS.SOCKET_CONNECTION_OVERALL);
+    });
+  }
+
+  /**
+   * Send feedback via socket.io (legacy method - kept for compatibility)
+   */
+  emitFeedback(message: string, userId: string): Promise<{
+    success: boolean;
+    message: string;
+    feedbackId?: string;
+  }> {
+    return this.sendFeedback(message, userId);
+  }
+
+  /**
+   * Emit feedback message to server
+   */
+  private emitFeedbackMessage(
+    message: string,
+    userId: string,
+    resolve: (value: { success: boolean; message: string; feedbackId?: string }) => void,
+    reject: (error: Error) => void
+  ): void {
+    if (!this.socket) {
+      reject(new Error('Socket not available'));
+      return;
+    }
+
+    // Double-check socket is connected
+    if (!this.socket.connected) {
+      reject(new Error('Socket not connected'));
+      return;
+    }
+
+    let timeoutId: number | null = null;
+    let isResolved = false;
+
+    // Set up one-time listener for feedback reply
+    const replyListener = (data: {
+      success: boolean;
+      message: string;
+      feedbackId?: string;
+    }) => {
+      logger.debug('Received feedback:reply');
+      
+      if (isResolved) {
+        logger.warn('Already resolved, ignoring duplicate reply');
+        return;
+      }
+      isResolved = true;
+      
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      
+      // Remove listeners
+      if (this.socket) {
+        this.socket.off('feedback:reply', replyListener);
+        this.socket.off('feedback:error', errorListener);
+      }
+      
+      if (data && data.success) {
+        logger.debug('Feedback reply successful, resolving promise');
+        resolve(data);
+      } else {
+        logger.error('Feedback reply indicates failure');
+        reject(new Error(data?.message || 'Failed to send feedback'));
+      }
+    };
+
+    // Set up error listener
+    const errorListener = (error: { message?: string } | Error | string) => {
+      logger.error('Received feedback:error:', error);
+      
+      if (isResolved) {
+        logger.warn('Already resolved, ignoring error');
+        return;
+      }
+      isResolved = true;
+      
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      
+      // Remove listeners
+      if (this.socket) {
+        this.socket.off('feedback:reply', replyListener);
+        this.socket.off('feedback:error', errorListener);
+      }
+      
+      const errorMessage = error instanceof Error 
+        ? error.message 
+        : typeof error === 'string' 
+        ? error 
+        : error?.message || 'Unknown error';
+      reject(new Error(errorMessage));
+    };
+
+    // Set up listeners - use 'on' and manually manage cleanup
+    if (!this.socket) {
+      reject(new Error('Socket not available for listeners'));
+      return;
+    }
+
+    // Remove any existing listeners first to avoid duplicates
+    this.socket.off('feedback:reply', replyListener);
+    this.socket.off('feedback:error', errorListener);
+    
+    // Add new listeners - use once to ensure they're only called once
+    this.socket.once('feedback:reply', replyListener);
+    this.socket.once('feedback:error', errorListener);
+    
+    logger.debug('Set up listeners for feedback:reply and feedback:error');
+
+    // Set timeout for reply
+    timeoutId = setTimeout(() => {
+      if (isResolved) return;
+      isResolved = true;
+      
+      logger.warn('Feedback reply timeout - no response from server');
+      
+      // Remove listeners
+      if (this.socket) {
+        this.socket.off('feedback:reply', replyListener);
+        this.socket.off('feedback:error', errorListener);
+      }
+      
+      reject(new Error('Request timed out. Please try again.'));
+    }, TIMEOUTS.FEEDBACK_REPLY);
+
+    // Emit feedback event
+    try {
+      const feedbackData = {
+        message: message.trim(),
+        userId: userId,
+        timestamp: new Date().toISOString(),
+      };
+      
+      logger.debug('Emitting feedback:send event');
+      
+      // Simple emit - no callback needed
+      this.socket.emit('feedback:send', feedbackData);
+      
+      logger.debug('Feedback:send event emitted successfully');
+    } catch (emitError) {
+      logger.error('Error emitting feedback:', emitError);
+      
+      // Clear listeners and timeout if emit fails
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      if (this.socket) {
+        this.socket.off('feedback:reply', replyListener);
+        this.socket.off('feedback:error', errorListener);
+      }
+      reject(new Error('Failed to send feedback: ' + (emitError instanceof Error ? emitError.message : 'Unknown error')));
+    }
   }
 
   /**

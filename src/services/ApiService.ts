@@ -1,4 +1,7 @@
 import { Platform } from 'react-native';
+import { logger } from '../utils/logger';
+import { RECENTLY_ONBOARDED_THRESHOLD } from '../constants/config';
+import { RECENTLY_ONBOARDED_THRESHOLD } from '../constants/config';
 
 /**
  * Service: ApiService
@@ -41,7 +44,7 @@ class ApiService {
       const data = await response.json();
       return data;
     } catch (error) {
-      console.error('Error fetching user data:', error);
+      logger.error('Error fetching user data:', error);
       throw error;
     }
   }
@@ -56,9 +59,40 @@ class ApiService {
 
     const completedTime = new Date(onboardingCompletedAt).getTime();
     const now = Date.now();
-    const fiveMinutesInMs = 5 * 60 * 1000; // 5 minutes
 
-    return now - completedTime < fiveMinutesInMs;
+    return now - completedTime < RECENTLY_ONBOARDED_THRESHOLD;
+  }
+
+  /**
+   * Submit feedback to backend
+   */
+  async sendFeedback(message: string, userId: string): Promise<{
+    success: boolean;
+    message: string;
+    feedbackId?: string;
+  }> {
+    try {
+      const response = await fetch(`${this.BASE_URL}/feedback`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: message.trim(),
+          userId: userId,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+
+      const data = await response.json();
+      return data;
+    } catch (error) {
+      logger.error('Error sending feedback:', error);
+      throw error;
+    }
   }
 }
 
